@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Panel Monitorowania Rynku Pracy</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        /* Włączamy płynne przewijanie dla całej strony */
+        html {
+            scroll-behavior: smooth;
+        }
+
+        .table-custom {
+            table-layout: fixed;
+            width: 100%;
+        }
+        .table-custom td {
+            white-space: normal !important;
+            word-wrap: break-word;
+            vertical-align: middle;
+        }
+        .tech-badge {
+            font-size: 0.75rem;
+            display: inline-block;
+            margin: 2px;
+        }
+
+        /* Poprawki dla sekcji HTML */
+        .html-render-box {
+            padding: 10px !important; 
+        }
+
+        .html-render-box ul, 
+        .html-render-box ol {
+            margin: 0 !important;
+            padding-left: 15px !important; 
+        }
+
+        .html-render-box li {
+            margin-bottom: 2px !important; 
+            line-height: 1.2 !important;   
+        }
+
+        .html-render-box p {
+            margin: 0 0 5px 0 !important;  
+            line-height: 1.2 !important;
+        }
+        .progress-bar {
+            transition: width 0.5s ease-in-out; 
+        }
+
+        /* Całkowite usunięcie wpływu ikon SVG na układ */
+        .html-render-box svg {
+            display: none !important;
+            width: 0 !important;
+            height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+
+        /* Styl dla efektu najechania na kafelki-przyciski */
+        .stat-card-btn {
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            cursor: pointer;
+        }
+        .stat-card-btn:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 .5rem 1rem rgba(0,0,0,.15)!important;
+        }
+
+        /* Pływający przycisk powrotu na górę */
+        .btn-to-top {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 99;
+            display: none; /* Pokazywany przez JS przy przewijaniu */
+        }
+    </style>
+</head>
+<body class="bg-light" id="panel-top">
+
+    <a href="#panel-top" id="backToTop" class="btn btn-primary btn-sm rounded-circle shadow btn-to-top fw-bold p-2 px-3">⬆</a>
+
+    <div class="container-fluid px-4 my-5">
+        
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <h1 class="h4 text-primary fw-bold mb-0">📊 Panel Systemu Scrapowania Ofert</h1>
+            <div>
+                <button id="btnStart" onclick="startScraping()" class="btn btn-success btn-sm fw-bold me-2">▶ START</button>
+                <a href="/clear" class="btn btn-outline-danger btn-sm fw-bold" onclick="return confirm('Czy na pewno chcesz wyczyścić całą bazę danych MongoDB?')">Wyczyść Bazę MongoDB</a>
+            </div>
+        </div>
+
+        <div id="progressArea" class="card mb-4 border-0 shadow-sm p-2" style="display: none;">
+            <div class="progress" style="height: 15px;">
+                <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success" style="width: 0%"></div>
+            </div>
+            <div id="statusText" class="small text-muted mt-1 fw-bold">Rozpoczynanie...</div>
+            <div id="summaryText" style="display: none;"></div>
+        </div>
+
+        <div class="row text-center mb-4 g-3">
+            <div class="col-4">
+                <div class="card bg-white shadow-sm border-0 p-2 h-100">
+                    <span class="text-muted small fw-bold text-uppercase" style="font-size: 0.7rem;">Wszystkie w bazie</span>
+                    <p class="h5 fw-bold text-dark m-0">{{ stats.total }}</p>
+                </div>
+            </div>
+            <div class="col-4">
+                <a href="#sekcja-aktywne" class="text-decoration-none">
+                    <div class="card bg-white shadow-sm border-0 p-2 h-100 stat-card-btn border-start border-success border-3">
+                        <span class="text-success small fw-bold text-uppercase" style="font-size: 0.7rem;">🟢 Aktywne (Skocz do)</span>
+                        <p class="h5 fw-bold text-success m-0">{{ stats.active }}</p>
+                    </div>
+                </a>
+            </div>
+            <div class="col-4">
+                <a href="#sekcja-archiwum" class="text-decoration-none">
+                    <div class="card bg-white shadow-sm border-0 p-2 h-100 stat-card-btn border-start border-danger border-3">
+                        <span class="text-danger small fw-bold text-uppercase" style="font-size: 0.7rem;">🔴 Archiwum (Skocz do)</span>
+                        <p class="h5 fw-bold text-danger m-0">{{ stats.archived }}</p>
+                    </div>
+                </a>
+            </div>
+        </div>
+
+        <div id="sekcja-aktywne" class="card shadow-sm border-0 mb-5">
+            <div class="card-header bg-dark text-white fw-bold py-2 small d-flex justify-content-between align-items-center">
+                <span>🟢 Lista Ofert Aktywnych</span>
+                <a href="#sekcja-archiwum" class="btn btn-outline-light btn-xs py-0 px-2 fw-bold text-uppercase style-none" style="font-size: 0.65rem;">Idź do Archiwum ⬇</a>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover table-custom mb-0">
+                        <thead class="table-light text-uppercase text-secondary" style="font-size: 0.75rem;">
+                            <tr>
+                                <th style="width: 25%;">💡 Tytuł</th>
+                                <th style="width: 20%;">💰 Zarobki</th>
+                                <th style="width: 25%;">🛠️ Technologie (Obowiązkowe)</th>
+                                <th style="width: 15%;">🏢 Firma</th>
+                                <th style="width: 10%;">💻 Tryb</th>
+                                <th style="width: 5%;" class="text-center">🔍</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for job in active_jobs %}
+                            <tr>
+                                <td class="fw-bold text-dark" style="font-size: 0.9rem;">{{ job.title }}</td>
+                                <td class="text-success fw-bold" style="font-size: 0.85rem;">{{ job.salary }}</td>
+                                <td>
+                                    {% for tech in job.must_have %}
+                                        <span class="badge bg-info text-dark tech-badge">{{ tech }}</span>
+                                    {% endfor %}
+                                    {% for tech in job.nice_to_have %}
+                                        <span class="badge bg-secondary text-light tech-badge">{{ tech }}</span>
+                                    {% endfor %}
+                                    {% if not job.must_have and not job.nice_to_have %}
+                                        <span class="text-muted small">Brak danych</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-secondary small fw-semibold">{{ job.company }}</td>
+                                <td>
+                                    <span class="badge {% if job.work_type == 'Zdalna' %}bg-success{% else %}bg-warning text-dark{% endif %}" style="font-size: 0.75rem;">
+                                        {{ job.work_type }}
+                                    </span>
+                                </td>
+                                <td class="text-center">
+                                    <button class="btn btn-primary fw-bold btn-sm shadow-sm px-2 py-0" type="button" data-bs-toggle="collapse" data-bs-target="#desc-{{ loop.index }}">
+                                        +
+                                    </button>
+                                </td>
+                            </tr>
+                            
+                            <tr class="collapse" id="desc-{{ loop.index }}">
+                                <td colspan="6" class="bg-light p-3">
+                                    <div class="card border-0 shadow-sm rounded p-3 bg-white" style="max-height: 550px; overflow-y: auto;">
+                                        <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                                            <div>
+                                                <h5 class="text-primary fw-bold mb-0" style="font-size: 1.1rem;">{{ job.title }}</h5>
+                                                <span class="text-muted small fw-semibold">{{ job.company }}</span>
+                                            </div>
+                                            <a href="{{ job.url }}" target="_blank" class="btn btn-sm btn-link text-decoration-none p-0 small">Zobacz oryginał na portalu ↗</a>
+                                        </div>
+
+                                        <div class="row g-2 mb-3 bg-light p-2 rounded small border text-dark fw-medium">
+                                            <div class="col-6 col-md-3"><strong>🏢 Firma:</strong> <br><span class="text-secondary">{{ job.company }}</span></div>
+                                            <div class="col-6 col-md-3"><strong>💻 Tryb pracy:</strong> <br><span class="badge bg-success">{{ job.work_type }}</span></div>
+                                            <div class="col-6 col-md-3"><strong>📍 Miejsce pracy:</strong> <br><span class="text-muted">{{ job.location }}</span></div>
+                                            <div class="col-6 col-md-3"><strong>📅 Oferta ważna do:</strong> <br><span class="text-danger fw-bold">{{ job.expiration_date }}</span></div>
+                                            <div class="col-6 col-md-3"><strong>🗂️ Kategoria:</strong> <br><span class="badge bg-dark">{{ job.category }}</span></div>
+                                            <div class="col-6 col-md-3"><strong>📈 Poziom:</strong> <br><span class="text-muted">{{ job.seniority }}</span></div>
+                                            <div class="col-12 col-md-6"><strong>💰 Zarobki:</strong> <br><span class="text-success fw-bold">{{ job.salary }}</span></div>
+                                        </div>
+
+                                        <div class="mb-3">
+                                            <h6 class="small text-uppercase fw-bold text-secondary border-bottom pb-1">📖 Pełny opis wymagań</h6>
+                                            <div class="text-dark bg-light p-3 rounded html-render-box">
+                                                {{ job.req_description | safe }}
+                                            </div>
+                                        </div>
+
+                                        <div class="mb-3">
+                                            <h6 class="small text-uppercase fw-bold text-secondary border-bottom pb-1">📄 Opis Oferty</h6>
+                                            <div class="text-dark bg-light p-3 rounded html-render-box">{{ job.job_description | safe }}</div>
+                                        </div>
+
+                                        <div class="mb-3">
+                                            <h6 class="small text-uppercase fw-bold text-primary border-bottom pb-1">📋 Zakres Obowiązków</h6>
+                                            <div class="text-dark bg-light p-3 rounded html-render-box">{{ job.tasks | safe }}</div>
+                                        </div>
+
+                                        <div class="mb-3">
+                                            <h6 class="small text-uppercase fw-bold text-success border-bottom pb-1">🎁 Benefity / Udogodnienia w biurze</h6>
+                                            <div class="text-dark bg-light p-3 rounded html-render-box">{{ job.details | safe }}</div>
+                                        </div>
+
+                                        <div class="mb-1">
+                                            <h6 class="small text-uppercase fw-bold text-dark border-bottom pb-1">🏢 O Firmie</h6>
+                                            <div class="text-white small bg-dark p-3 rounded border-start border-warning border-3 html-render-box">{{ job.about_company | safe }}</div>
+                                        </div>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="6" class="text-center text-muted p-3 small">Brak aktywnych ogłoszeń w bazie. Uruchom silnik!</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div id="sekcja-archiwum" class="card shadow-sm border-0 mb-5">
+            <div class="card-header bg-secondary text-white fw-bold py-2 small d-flex justify-content-between align-items-center">
+                <span>🔴 Archiwum Wygasłych Ofert</span>
+                <a href="#panel-top" class="btn btn-outline-light btn-xs py-0 px-2 fw-bold text-uppercase style-none" style="font-size: 0.65rem;">Powrót na górę ⬆</a>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover table-custom mb-0">
+                        <thead class="table-light text-uppercase text-secondary" style="font-size: 0.75rem;">
+                            <tr>
+                                <th style="width: 25%;">💡 Tytuł</th>
+                                <th style="width: 20%;">💰 Zarobki</th>
+                                <th style="width: 25%;">🛠️ Technologie</th>
+                                <th style="width: 15%;">🏢 Firma</th>
+                                <th style="width: 10%;">💻 Tryb</th>
+                                <th style="width: 5%;" class="text-center">🔍</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for job in archived_jobs %}
+                            <tr>
+                                <td class="fw-bold text-muted" style="font-size: 0.9rem;">{{ job.title }}</td>
+                                <td class="text-muted fw-bold" style="font-size: 0.85rem;">{{ job.salary }}</td>
+                                <td>
+                                    {% for tech in job.must_have %}
+                                        <span class="badge bg-secondary text-light tech-badge">{{ tech }}</span>
+                                    {% endfor %}
+                                    {% for tech in job.nice_to_have %}
+                                        <span class="badge bg-dark text-light tech-badge" style="opacity: 0.5;">{{ tech }}</span>
+                                    {% endfor %}
+                                    {% if not job.must_have and not job.nice_to_have %}
+                                        <span class="text-muted small">Brak danych</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-secondary small fw-semibold">{{ job.company }}</td>
+                                <td><span class="badge bg-secondary" style="font-size: 0.75rem;">{{ job.work_type }}</span></td>
+                                <td class="text-center">
+                                    <button class="btn btn-secondary fw-bold btn-sm shadow-sm px-2 py-0" type="button" data-bs-toggle="collapse" data-bs-target="#arch-{{ loop.index }}">
+                                        +
+                                    </button>
+                                </td>
+                            </tr>
+                            <tr class="collapse" id="arch-{{ loop.index }}">
+                                <td colspan="6" class="bg-light p-3">
+                                    <div class="card border-0 shadow-sm rounded p-3 bg-white" style="max-height: 550px; overflow-y: auto;">
+                                        <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                                            <div>
+                                                <h5 class="text-danger fw-bold mb-0" style="font-size: 1.1rem;">ZARCHIWIZOWANO: {{ job.title }}</h5>
+                                                <span class="text-muted small fw-semibold">{{ job.company }}</span>
+                                            </div>
+                                            <a href="{{ job.url }}" target="_blank" class="btn btn-sm btn-link text-decoration-none p-0 small">Oryginał ↗</a>
+                                        </div>
+                                        
+                                        <div class="row g-2 mb-3 bg-light p-2 rounded small border text-dark fw-medium">
+                                            <div class="col-6 col-md-3"><strong>🏢 Firma:</strong> <br><span class="text-secondary">{{ job.company }}</span></div>
+                                            <div class="col-6 col-md-3"><strong>💻 Tryb pracy:</strong> <br><span class="badge bg-secondary">{{ job.work_type }}</span></div>
+                                            <div class="col-6 col-md-3"><strong>📍 Miejsce pracy:</strong> <br><span class="text-muted">{{ job.location }}</span></div>
+                                            <div class="col-6 col-md-3"><strong>📅 Oferta ważna do:</strong> <br><span class="text-danger fw-bold">{{ job.expiration_date }}</span></div>
+                                            <div class="col-6 col-md-3"><strong>🗂️ Kategoria:</strong> <br><span class="badge bg-dark">{{ job.category }}</span></div>
+                                            <div class="col-6 col-md-3"><strong>📈 Poziom:</strong> <br><span class="text-muted">{{ job.seniority }}</span></div>
+                                            <div class="col-12 col-md-6"><strong>💰 Zarobki:</strong> <br><span class="text-success fw-bold">{{ job.salary }}</span></div>
+                                        </div>
+
+                                        <div class="mb-3">
+                                            <h6 class="small text-uppercase fw-bold text-secondary border-bottom pb-1">📖 Pełny opis wymagań</h6>
+                                            <div class="text-dark bg-light p-3 rounded html-render-box">{{ job.req_description | safe }}</div>
+                                        </div>
+                                        <div class="mb-3">
+                                            <h6 class="small text-uppercase fw-bold text-secondary border-bottom pb-1">📄 Opis Oferty</h6>
+                                            <div class="text-dark bg-light p-3 rounded html-render-box">{{ job.job_description | safe }}</div>
+                                        </div>
+                                        <div class="mb-3">
+                                            <h6 class="small text-uppercase fw-bold text-primary border-bottom pb-1">📋 Zakres Obowiązków</h6>
+                                            <div class="text-dark bg-light p-3 rounded html-render-box">{{ job.tasks | safe }}</div>
+                                        </div>
+                                        <div class="mb-3">
+                                            <h6 class="small text-uppercase fw-bold text-success border-bottom pb-1">🎁 Benefity / Udogodnienia w biurze</h6>
+                                            <div class="text-dark bg-light p-3 rounded html-render-box">{{ job.details | safe }}</div>
+                                        </div>
+                                        <div class="mb-1">
+                                            <h6 class="small text-uppercase fw-bold text-dark border-bottom pb-1">🏢 O Firmie</h6>
+                                            <div class="text-white small bg-dark p-3 rounded border-start border-warning border-3 html-render-box">{{ job.about_company | safe }}</div>
+                                        </div>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="6" class="text-center text-muted p-3 small">Archiwum jest puste.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Logika pokazywania i ukrywania przycisku "Powrót na górę" podczas przewijania
+        const backToTopBtn = document.getElementById('backToTop');
+        window.onscroll = function() {
+            if (document.body.scrollTop > 300 || document.documentElement.scrollTop > 300) {
+                backToTopBtn.style.display = "block";
+            } else {
+                backToTopBtn.style.display = "none";
+            }
+        };
+
+        function startScraping() {
+            const btn = document.getElementById('btnStart');
+            const progressArea = document.getElementById('progressArea');
+            const bar = document.getElementById('progressBar');
+            const statusText = document.getElementById('statusText');
+            const summaryText = document.getElementById('summaryText');
+            
+            btn.disabled = true;
+            btn.innerText = "Trwa scrapowanie...";
+            progressArea.style.display = 'block';
+            summaryText.style.display = 'none'; 
+            
+            fetch('/start-scraping');
+            
+            let check = setInterval(() => {
+                fetch('/get-status').then(r => r.json()).then(data => {
+                    bar.style.width = data.progress + "%";
+                    
+                    if (statusText) {
+                        statusText.innerText = data.message;
+                    }
+                    
+                    if (!data.running) {
+                        clearInterval(check); 
+                        
+                        if (data.summary) {
+                            const s = data.summary;
+                            let countdown = 6; 
+                            
+                            const updateSummaryView = () => {
+                                summaryText.innerHTML = `
+                                    <div class="alert alert-success mt-3 shadow-sm border-start border-success border-4">
+                                        <h6 class="fw-bold mb-2">🚀 Podsumowanie zakończonej sesji:</h6>
+                                        <div class="row text-center my-2 bg-white p-2 rounded mx-0 border">
+                                            <div class="col-3 border-end"><b>${s.found}</b> <br><span class="text-muted small">Znaleziono</span></div>
+                                            <div class="col-3 border-end text-success"><b>${s.new}</b> <br><span class="text-muted small">Nowe</span></div>
+                                            <div class="col-3 border-end text-primary"><b>${s.existing}</b> <br><span class="text-muted small">Istniejące</span></div>
+                                            <div class="col-3 text-danger"><b>${s.archived}</b> <br><span class="text-muted small">Ukryte</span></div>
+                                        </div>
+                                        <hr class="my-2">
+                                        <p class="small text-secondary mb-0 text-center fw-semibold">
+                                            🔄 Dane zapisane w MongoDB! Automatyczne odświeżenie widoku za: <span class="badge bg-dark">${countdown}s</span>
+                                        </p>
+                                    </div>
+                                `;
+                                summaryText.style.display = 'block';
+                            };
+
+                            updateSummaryView(); 
+
+                            let timer = setInterval(() => {
+                                countdown--;
+                                if (countdown <= 0) {
+                                    clearInterval(timer);
+                                    location.reload(); 
+                                } else {
+                                    updateSummaryView(); 
+                                }
+                            }, 1000);
+                            
+                        } else {
+                            location.reload();
+                        }
+                    }
+                });
+            }, 1500);
+        }
+    </script>
+</body>
+</html>
